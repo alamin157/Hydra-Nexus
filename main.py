@@ -11,6 +11,7 @@ from pathlib import Path
 
 from core.tool_manager import ToolManager
 from modules.system_audit import run_system_audit
+from modules.hydra_dashboard import open_hydra_dashboard
 
 APP = "HYDRA NEXUS"
 BASE = Path(__file__).resolve().parent
@@ -294,7 +295,7 @@ def menu_button(label, command):
 menu_button("Dashboard / Tool Status", tool_status)
 menu_button("System Audit", system_audit)
 menu_button("Nmap Service Audit", nmap_audit)
-menu_button("Hydra Help", lambda: show_help("hydra", ["-h"]))
+menu_button("HYDRA CONTROL CENTER", lambda: open_hydra_dashboard(root, write_output))
 menu_button("John Help", lambda: show_help("john", ["--help"]))
 menu_button("Create Wordlist", create_wordlist)
 menu_button("Open Wordlist", open_wordlist)
