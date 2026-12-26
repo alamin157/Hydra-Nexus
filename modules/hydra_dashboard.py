@@ -112,6 +112,115 @@ def open_hydra_dashboard(parent, output_callback=None):
 
         threading.Thread(target=worker, daemon=True).start()
 
+
+    def open_options_reference():
+        if not path:
+            messagebox.showerror("Hydra Missing", "Hydra executable not found.")
+            return
+
+        panel = tk.Toplevel(win)
+        panel.title("HYDRA NEXUS - CORE OPTIONS REFERENCE")
+        panel.geometry("900x650")
+        panel.transient(win)
+
+        tk.Label(
+            panel, text="HYDRA V9.9 CORE OPTIONS",
+            font=("Arial", 15, "bold")
+        ).pack(anchor="w", padx=12, pady=10)
+
+        search_var = tk.StringVar()
+        search = ttk.Entry(panel, textvariable=search_var)
+        search.pack(fill="x", padx=12, pady=(0, 8))
+
+        table = ttk.Treeview(
+            panel, columns=("option", "description"),
+            show="headings", height=15
+        )
+        table.heading("option", text="OPTION")
+        table.heading("description", text="OFFICIAL DESCRIPTION")
+        table.column("option", width=230, anchor="w")
+        table.column("description", width=580, anchor="w")
+        table.pack(fill="both", expand=True, padx=12, pady=5)
+
+        details = tk.Text(
+            panel, height=5, wrap="word",
+            bg="#0b1220", fg="#d1fae5",
+            font=("Courier New", 10)
+        )
+        details.pack(fill="x", padx=12, pady=8)
+        details.insert("end", "Loading official Hydra help...")
+        details.configure(state="disabled")
+
+        rows = []
+
+        def show_detail(_event=None):
+            selected = table.selection()
+            if not selected:
+                return
+            values = table.item(selected[0], "values")
+            details.configure(state="normal")
+            details.delete("1.0", "end")
+            details.insert("end", values[0] + "\n\n" + values[1])
+            details.configure(state="disabled")
+
+        table.bind("<<TreeviewSelect>>", show_detail)
+
+        def refresh():
+            query = search_var.get().strip().lower()
+            for item in table.get_children():
+                table.delete(item)
+            for option, description in rows:
+                if query in (option + " " + description).lower():
+                    table.insert("", "end", values=(option, description))
+
+        search_var.trace_add("write", lambda *_: refresh())
+
+        def worker():
+            try:
+                result = subprocess.run(
+                    [path, "-h"],
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
+                    check=False
+                )
+                help_text = (
+                    (result.stdout or "") + "\n" +
+                    (result.stderr or "")
+                )
+                parsed = []
+                for line in help_text.splitlines():
+                    stripped = line.strip()
+                    if not stripped.startswith("-"):
+                        continue
+                    parts = re.split(r"\s{2,}", stripped, maxsplit=1)
+                    if len(parts) == 2:
+                        parsed.append((parts[0], parts[1]))
+
+                def finish():
+                    rows.clear()
+                    rows.extend(parsed)
+                    refresh()
+                    details.configure(state="normal")
+                    details.delete("1.0", "end")
+                    details.insert(
+                        "end",
+                        f"Loaded {len(rows)} options directly from installed Hydra help."
+                        if rows else "No options could be parsed. Check Official Hydra Help."
+                    )
+                    details.configure(state="disabled")
+                    status.set("Options reference loaded")
+                    add_report("CORE OPTIONS REFERENCE", help_text)
+
+                panel.after(0, finish)
+
+            except Exception as exc:
+                panel.after(0, lambda: messagebox.showerror(
+                    "Options Error", str(exc), parent=panel
+                ))
+
+        threading.Thread(target=worker, daemon=True).start()
+
     def category(service):
         s = service.lower()
 
@@ -208,7 +317,127 @@ def open_hydra_dashboard(parent, output_callback=None):
             bg="#0b1220", fg="#d1fae5",
             font=("Courier New", 10)
         )
+        search_bar = tk.Frame(module)
+        search_bar.pack(fill="x", padx=10, pady=(8, 0))
+
+        search_var = tk.StringVar()
+        search_entry = ttk.Entry(
+            search_bar, textvariable=search_var
+        )
+        search_entry.pack(side="left", fill="x", expand=True, padx=(0, 6))
+
+        search_state = {"position": "1.0"}
+
+        def find_next():
+            query = search_var.get().strip()
+            if not query:
+                return
+
+            start = search_state["position"]
+            match = info.search(query, start, stopindex="end", nocase=True)
+
+            if not match and start != "1.0":
+                match = info.search(query, "1.0", stopindex="end", nocase=True)
+
+            info.tag_remove("search_match", "1.0", "end")
+
+            if match:
+                end = f"{match}+{len(query)}c"
+                info.tag_add("search_match", match, end)
+                info.tag_config(
+                    "search_match", background="#854d0e", foreground="white"
+                )
+                info.see(match)
+                info.mark_set("insert", end)
+                search_state["position"] = end
+                module_status.set("Match found")
+            else:
+                search_state["position"] = "1.0"
+                module_status.set("No match found")
+
+        ttk.Button(
+            search_bar, text="Find Next",
+            command=find_next
+        ).pack(side="left")
+
+        search_entry.bind("<Return>", lambda _event: find_next())
+
+        def focus_search(_event=None):
+            search_entry.focus_set()
+            search_entry.select_range(0, "end")
+            return "break"
+
+        def clear_search(_event=None):
+            search_var.set("")
+            search_state["position"] = "1.0"
+            info.tag_remove("search_match", "1.0", "end")
+            module_status.set("Search cleared")
+            return "break"
+
+        def reset_search(_event=None):
+            search_state["position"] = "1.0"
+            info.tag_remove("search_match", "1.0", "end")
+
+        module.bind("<Control-f>", focus_search)
+        module.bind("<Control-F>", focus_search)
+        search_entry.bind("<Escape>", clear_search)
+        search_entry.bind("<KeyRelease>", reset_search)
+
+
         info.pack(fill="both", expand=True, padx=10, pady=10)
+
+        def copy_documentation():
+            text = info.get("1.0", "end-1c")
+            module.clipboard_clear()
+            module.clipboard_append(text)
+            module_status.set("Documentation copied")
+
+        def export_module_documentation():
+            documentation = info.get("1.0", "end-1c").strip()
+
+            if not documentation:
+                messagebox.showinfo(
+                    "No Documentation",
+                    "No module documentation is available yet.",
+                    parent=module
+                )
+                return
+
+            safe_service = re.sub(r"[^A-Za-z0-9_.-]", "_", service)
+            filename = filedialog.asksaveasfilename(
+                parent=module,
+                title=f"Export {service} Documentation",
+                initialfile=f"hydra_{safe_service}_documentation.txt",
+                defaultextension=".txt",
+                filetypes=[("Text Files", "*.txt")]
+            )
+
+            if not filename:
+                return
+
+            content = (
+                "HYDRA NEXUS - MODULE DOCUMENTATION\\n"
+                f"Module: {service}\\n"
+                f"Generated: {datetime.now().isoformat(timespec='seconds')}\\n"
+                f"Hydra path: {path or 'Not installed'}\\n"
+                + "=" * 60 + "\\n"
+                + documentation + "\\n"
+            )
+
+            try:
+                with open(filename, "w", encoding="utf-8") as file:
+                    file.write(content)
+
+                module_status.set("Documentation exported")
+                messagebox.showinfo(
+                    "Export Complete",
+                    "Module documentation saved:\\n" + filename,
+                    parent=module
+                )
+            except Exception as exc:
+                messagebox.showerror(
+                    "Export Error", str(exc), parent=module
+                )
 
         def load():
             module_status.set("Loading official documentation...")
@@ -262,8 +491,13 @@ def open_hydra_dashboard(parent, output_callback=None):
         ).pack(side="left", padx=4)
 
         ttk.Button(
-            buttons, text="Export Report",
-            command=export_report
+            buttons, text="Copy Documentation",
+            command=copy_documentation
+        ).pack(side="left", padx=4)
+
+        ttk.Button(
+            buttons, text="Export Documentation",
+            command=export_module_documentation
         ).pack(side="left", padx=4)
 
         ttk.Button(
@@ -356,6 +590,11 @@ def open_hydra_dashboard(parent, output_callback=None):
         command=lambda: run_command(
             ["-h"], "HYDRA VERSION AND HELP"
         )
+    ).pack(fill="x", pady=3)
+
+    ttk.Button(
+        sidebar, text="Core Options Reference",
+        command=open_options_reference
     ).pack(fill="x", pady=3)
 
     ttk.Button(
